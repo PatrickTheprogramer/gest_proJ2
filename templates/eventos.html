@@ -1,0 +1,129 @@
+﻿{% extends "base.html" %}
+{% block title %}Eventos e Escalas{% endblock %}
+{% block content %}
+  <h1 class="text-2xl font-bold mb-4">Eventos e Escalas</h1>
+
+  {% if usuario["perfil"] == "admin" %}
+    <div class="grid md:grid-cols-2 gap-4 mb-6">
+      <form method="post" class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <h2 class="font-semibold">Novo Evento (ex.: Sábado)</h2>
+        <input name="titulo" placeholder="Título" required class="w-full rounded bg-slate-950 border border-slate-700 px-3 py-2 text-sm">
+        <input type="date" name="data_evento" required class="w-full rounded bg-slate-950 border border-slate-700 px-3 py-2 text-sm">
+        <input name="descricao" placeholder="Descrição (opcional)" class="w-full rounded bg-slate-950 border border-slate-700 px-3 py-2 text-sm">
+        <button class="bg-sky-600 hover:bg-sky-500 rounded px-4 py-2 text-sm font-medium">Criar evento</button>
+      </form>
+
+      <form method="post" action="{{ url_for('criar_escala') }}" class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <h2 class="font-semibold">Atribuir Escala</h2>
+        <select name="evento_id" required class="w-full rounded bg-slate-950 border border-slate-700 px-3 py-2 text-sm">
+          {% for ev in eventos %}
+            <option value="{{ ev['id'] }}">{{ ev["data_evento"] }} - {{ ev["titulo"] }}</option>
+          {% endfor %}
+        </select>
+        <select name="usuario_id" required class="w-full rounded bg-slate-950 border border-slate-700 px-3 py-2 text-sm">
+          {% for m in membros %}
+            <option value="{{ m['id'] }}">{{ m["nome"] }} (@{{ m["nickname"] }})</option>
+          {% endfor %}
+        </select>
+        <input list="lista-funcoes" name="atividade" placeholder="Escolha ou digite a função..." required autocomplete="off" onfocus="this.value=''" class="w-full rounded bg-slate-950 border border-slate-700 px-3 py-2 text-sm">
+        <datalist id="lista-funcoes">
+          <option value="Capitão">
+          <option value="Principal">
+          <option value="Retorno">
+          <option value="Corte">
+          <option value="Apoio">
+          <option value="Estúdio">
+        </datalist>
+        <button class="bg-emerald-600 hover:bg-emerald-500 rounded px-4 py-2 text-sm font-medium">Salvar escala</button>
+      </form>
+    </div>
+  {% endif %}
+
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div>
+        <h2 class="font-semibold">Consulta de Escalas e Confirmações</h2>
+        <p class="text-xs text-slate-400">
+          {% if busca_evento %}
+            Filtrado por: "{{ busca_evento }}"
+          {% elif mostrar_todas %}
+            Exibindo todo o histórico
+          {% elif corte_data %}
+            Ocultando anteriores a {{ corte_data }} · foco no evento mais recente
+          {% else %}
+            Foco no evento mais recente
+          {% endif %}
+        </p>
+      </div>
+
+      <form method="get" action="{{ url_for('eventos') }}" class="flex flex-wrap items-center gap-2 text-xs">
+        <input
+          list="lista-eventos"
+          name="evento_busca"
+          value="{{ busca_evento or '' }}"
+          placeholder="Buscar ou escolher sábado..."
+          autocomplete="off"
+          onfocus="this.dataset.prev=this.value; this.value='';"
+          onblur="if(!this.value && this.dataset.prev){ this.value=this.dataset.prev; }"
+          onchange="if(this.value){ this.form.submit(); }"
+          class="rounded bg-slate-950 border border-slate-700 px-3 py-1.5 w-60"
+        >
+        <datalist id="lista-eventos">
+          {% for ev in eventos %}
+            <option value="{{ ev['data_evento'] }} - {{ ev['titulo'] }}">
+          {% endfor %}
+        </datalist>
+        <button class="bg-sky-600 hover:bg-sky-500 rounded px-3 py-1.5 font-medium">Consultar</button>
+        <a href="{{ url_for('eventos', todas=1) }}" class="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700">Ver tudo</a>
+      </form>
+    </div>
+
+    {% if usuario["perfil"] == "admin" %}
+      <form method="post" action="{{ url_for('ocultar_escalas_ate') }}" class="flex flex-wrap items-center gap-2 text-xs mb-4 pb-3 border-b border-slate-800">
+        <input type="hidden" name="destino" value="eventos">
+        <span class="text-slate-400">Ocultar eventos até:</span>
+        <input type="date" name="data_corte" value="{{ corte_data or '' }}" class="rounded bg-slate-950 border border-slate-700 px-2.5 py-1">
+        <button class="bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded px-3 py-1">Aplicar corte</button>
+        {% if corte_data %}
+          <button name="data_corte" value="" class="text-sky-400 hover:underline px-1">Limpar corte</button>
+        {% endif %}
+      </form>
+    {% endif %}
+
+    <ul class="space-y-3 text-sm">
+      {% for e in escalas %}
+        <li class="border-b border-slate-800 pb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div><strong>{{ e["data_evento"] }}</strong> · {{ e["titulo"] }} — {{ e["nome"] }} ({{ e["atividade"] }})</div>
+            {% if usuario["perfil"] == "admin" and e["justificativa"] %}
+              <div class="text-xs text-amber-300 mt-1">
+                Justificativa: "{{ e["justificativa"] }}" · Análise: <strong>{{ e["status_justificativa"] }}</strong>
+              </div>
+            {% endif %}
+          </div>
+
+          <div class="flex items-center gap-2">
+            {% if e["confirmacao"] == "sim" %}
+              <span class="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700/60 text-xs">Confirmada</span>
+            {% elif e["confirmacao"] == "nao" %}
+              <span class="px-2 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-700/60 text-xs">Recusada ({{ e["status_justificativa"] }})</span>
+            {% else %}
+              <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-xs">Aguardando resposta</span>
+            {% endif %}
+
+            {% if usuario["perfil"] == "admin" %}
+              <form method="post" action="{{ url_for('remover_escala', escala_id=e['id']) }}" onsubmit="return confirm('Reverter esta escala e liberar a função/membro?');">
+                <input type="hidden" name="destino" value="eventos">
+                <button class="px-2 py-0.5 rounded bg-slate-800 hover:bg-rose-900 text-rose-300 border border-slate-700 text-xs transition">
+                  Reverter
+                </button>
+              </form>
+            {% endif %}
+          </div>
+        </li>
+      {% else %}
+        <li class="text-slate-400">Nenhuma escala encontrada para o filtro atual.</li>
+      {% endfor %}
+    </ul>
+  </div>
+{% endblock %}

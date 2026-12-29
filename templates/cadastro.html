@@ -1,0 +1,33 @@
+﻿{% extends "base.html" %}
+{% block title %}Novo Cadastro{% endblock %}
+{% block content %}
+  <div class="max-w-md mx-auto mt-10 bg-slate-900 border border-slate-800 rounded-xl p-6">
+    <h1 class="text-2xl font-bold mb-1">Novo Cadastro</h1>
+    <p class="text-slate-400 text-sm mb-6">Preencha seus dados para solicitar acesso ao grupo.</p>
+
+    <form method="post" class="space-y-4">
+      <div>
+        <label class="block text-sm text-slate-300 mb-1">Nome completo</label>
+        <input name="nome" required autofocus class="w-full rounded bg-slate-950 border border-slate-700 px-3 py-2 text-sm">
+      </div>
+      <div>
+        <label class="block text-sm text-slate-300 mb-1">Nickname (usuário de acesso)</label>
+        <input name="nickname" required class="w-full rounded bg-slate-950 border border-slate-700 px-3 py-2 text-sm">
+      </div>
+      <div>
+        <label class="block text-sm text-slate-300 mb-1">Senha</label>
+        <input type="password" name="senha" required class="w-full rounded bg-slate-950 border border-slate-700 px-3 py-2 text-sm">
+      </div>
+      <button class="w-full bg-emerald-600 hover:bg-emerald-500 rounded py-2 font-medium text-sm transition">
+        Enviar cadastro
+      </button>
+    </form>
+
+    <div class="mt-6 pt-4 border-t border-slate-800 text-center text-sm text-slate-400">
+      Já tem conta aprovada?
+      <a href="{{ url_for('login') }}" class="text-sky-400 hover:text-sky-300 font-medium underline ml-1">
+        Voltar para o login
+      </a>
+    </div>
+  </div>
+{% endblock %}

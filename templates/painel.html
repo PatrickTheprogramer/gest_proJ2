@@ -1,0 +1,109 @@
+﻿{% extends "base.html" %}
+{% block title %}Painel{% endblock %}
+{% block content %}
+  <div class="bg-slate-900 p-6 rounded-xl border border-slate-800 mb-6">
+    <h1 class="text-2xl font-bold">Olá, {{ usuario["nome"] }}</h1>
+    <p class="text-slate-400 mt-1">Perfil: {{ usuario["perfil"] }} · Status: {{ usuario["status"] }}</p>
+  </div>
+
+  <div class="grid sm:grid-cols-2 gap-4 mb-6">
+    <a href="{{ url_for('eventos') }}" class="block bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-sky-500/50 p-5 rounded-xl transition">
+      <div class="font-semibold text-lg text-sky-400">Eventos e Escalas</div>
+      <p class="text-sm text-slate-400 mt-1">Criar encontros de sábado, atribuir atividades e consultar histórico.</p>
+    </a>
+
+    {% if usuario["perfil"] == "admin" %}
+      <a href="{{ url_for('admin_usuarios') }}" class="block bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-500/50 p-5 rounded-xl transition">
+        <div class="font-semibold text-lg text-emerald-400">Membros e Aprovações</div>
+        <p class="text-sm text-slate-400 mt-1">Aprovar novos cadastros, gerenciar perfis e renovação anual.</p>
+      </a>
+    {% endif %}
+  </div>
+
+  {% if usuario["perfil"] == "admin" %}
+    {% if pendencias_admin %}
+      <div class="bg-slate-900 border border-amber-700/60 rounded-xl p-5">
+        <h2 class="text-lg font-semibold text-amber-300 mb-4">Justificativas Pendentes de Análise</h2>
+        <div class="space-y-3">
+          {% for e in pendencias_admin %}
+            <div class="border border-slate-800 rounded-lg p-4 bg-slate-950/70 flex flex-wrap justify-between gap-4">
+              <div class="space-y-1.5 text-sm">
+                <div class="font-semibold">{{ e["data_evento"] }} · {{ e["titulo"] }} — {{ e["nome"] }} (@{{ e["nickname"] }})</div>
+                <div class="text-slate-300">Função recusada: <strong>{{ e["atividade"] }}</strong></div>
+                <div class="text-rose-300 font-medium">
+                  Necessário escolher outra pessoa para substituir este membro na escala.
+                </div>
+                <div class="text-amber-200 bg-amber-950/50 border border-amber-800/60 rounded px-3 py-2">
+                  Justificativa: "{{ e["justificativa"] }}"
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2 self-start">
+                <form method="post" action="{{ url_for('decidir_justificativa', escala_id=e['id']) }}" class="flex items-center gap-2">
+                  <input type="hidden" name="tab" value="{{ tab_id }}">
+                  <button type="submit" name="decisao" value="aprovada" class="bg-emerald-600 hover:bg-emerald-500 rounded px-3 py-1.5 text-sm font-medium">Aprovar</button>
+                  <button type="submit" name="decisao" value="recusada" class="bg-rose-700 hover:bg-rose-600 rounded px-3 py-1.5 text-sm font-medium">Recusar</button>
+                </form>
+
+                <form method="post" action="{{ url_for('remover_escala', escala_id=e['id']) }}" onsubmit="return confirm('Reverter esta escala para escalar outro membro?');">
+                  <input type="hidden" name="tab" value="{{ tab_id }}">
+                  <input type="hidden" name="destino" value="painel">
+                  <button class="bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded px-3 py-1.5 text-sm font-medium text-sky-300">
+                    Reverter escala
+                  </button>
+                </form>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+    {% endif %}
+  {% else %}
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-6">
+      <h2 class="text-lg font-semibold mb-4">Minha Função Designada</h2>
+      <div class="space-y-4">
+        {% for e in minhas_escalas %}
+          <div class="border border-slate-800 rounded-lg p-4 bg-slate-950/60 space-y-3">
+            <div class="flex flex-wrap justify-between gap-2 text-sm">
+              <div><strong>{{ e["data_evento"] }} · {{ e["titulo"] }}</strong> — Função: <span class="text-sky-400 font-semibold">{{ e["atividade"] }}</span></div>
+            </div>
+
+            {% if e["confirmacao"] == "pendente" %}
+              <form method="post" action="{{ url_for('responder_escala', escala_id=e['id']) }}" class="space-y-3">
+                <input type="hidden" name="tab" value="{{ tab_id }}">
+                <div class="flex gap-2">
+                  <button type="submit" name="resposta" value="sim" class="bg-emerald-600 hover:bg-emerald-500 rounded px-4 py-1.5 text-sm font-medium">Sim, confirmo</button>
+                  <button type="button" onclick="document.getElementById('just-{{ e['id'] }}').classList.toggle('hidden')" class="bg-amber-600 hover:bg-amber-500 rounded px-4 py-1.5 text-sm font-medium">Não poderei</button>
+                </div>
+                <div id="just-{{ e['id'] }}" class="hidden space-y-2">
+                  <textarea name="justificativa" maxlength="200" rows="2" placeholder="Justificativa (máximo 200 caracteres)" class="w-full rounded bg-slate-900 border border-slate-700 px-3 py-2 text-sm"></textarea>
+                  <button type="submit" name="resposta" value="nao" class="bg-rose-700 hover:bg-rose-600 rounded px-4 py-1.5 text-sm font-medium">Enviar justificativa</button>
+                </div>
+              </form>
+            {% elif e["confirmacao"] == "nao" %}
+              <div class="text-sm text-amber-300">Justificativa enviada.</div>
+            {% else %}
+              <div class="text-sm text-emerald-400">Presença confirmada nesta escala.</div>
+            {% endif %}
+          </div>
+        {% else %}
+          <p class="text-slate-400 text-sm">Você ainda não foi designado para nenhuma escala.</p>
+        {% endfor %}
+      </div>
+    </div>
+
+    {% if escala_completa_membro %}
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <h2 class="text-lg font-semibold mb-3">Escala Completa do Evento</h2>
+        <ul class="space-y-2 text-sm">
+          {% for item in escala_completa_membro %}
+            <li class="border-b border-slate-800 pb-2 flex justify-between">
+              <span><strong>{{ item["data_evento"] }} · {{ item["titulo"] }}</strong> — {{ item["nome"] }} ({{ item["atividade"] }})</span>
+              <span class="text-slate-400">{{ item["confirmacao"] }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,24 @@
+﻿{% extends "base.html" %}
+{% block title %}Aprovação de Membros{% endblock %}
+{% block content %}
+  <h1 class="text-2xl font-bold mb-4">Membros e Aprovações</h1>
+  <div class="space-y-3">
+    {% for u in usuarios %}
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <div class="font-semibold">{{ u["nome"] }} <span class="text-slate-400">@{{ u["nickname"] }}</span></div>
+          <div class="text-xs text-slate-400">Perfil: {{ u["perfil"] }} · Status: {{ u["status"] }}</div>
+        </div>
+        <form method="post" class="flex gap-2 items-center">
+          <input type="hidden" name="usuario_id" value="{{ u['id'] }}">
+          <select name="perfil" class="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-sm">
+            <option value="membro" {% if u["perfil"] == "membro" %}selected{% endif %}>membro</option>
+            <option value="admin" {% if u["perfil"] == "admin" %}selected{% endif %}>admin</option>
+          </select>
+          <button name="acao" value="aprovar" class="bg-emerald-600 hover:bg-emerald-500 rounded px-3 py-1 text-sm">Aprovar</button>
+          <button name="acao" value="bloquear" class="bg-rose-700 hover:bg-rose-600 rounded px-3 py-1 text-sm">Bloquear</button>
+        </form>
+      </div>
+    {% endfor %}
+  </div>
+{% endblock %}
