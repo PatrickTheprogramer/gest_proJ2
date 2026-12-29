@@ -65,13 +65,7 @@ db.sqlite3-journal
 # Flask stuff:
 instance/
 .webassets-cache
-# flask ignore pj2
-venv/
-.venv/
-*.db
-*.sqlite
-*.sqlite3
-.env
+
 # Scrapy stuff:
 .scrapy
 
