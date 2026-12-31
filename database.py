@@ -12,6 +12,30 @@ def get_connection() -> sqlite3.Connection:
     return conn
 
 
+def garantir_tabela_password_resets(conn: sqlite3.Connection | None = None) -> None:
+    sql = """
+        CREATE TABLE IF NOT EXISTS password_resets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            token_hash TEXT NOT NULL UNIQUE,
+            expires_at TEXT NOT NULL,
+            used INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            created_by_admin_id INTEGER NULL,
+            FOREIGN KEY (user_id) REFERENCES usuarios(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_password_resets_user
+        ON password_resets(user_id);
+    """
+    if conn is not None:
+        conn.executescript(sql)
+        return
+
+    with get_connection() as local_conn:
+        local_conn.executescript(sql)
+
+
 def init_db() -> None:
     with get_connection() as conn:
         conn.executescript(
@@ -66,3 +90,4 @@ def init_db() -> None:
             );
             """
         )
+        garantir_tabela_password_resets(conn)

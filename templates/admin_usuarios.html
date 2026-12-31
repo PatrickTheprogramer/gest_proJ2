@@ -1,23 +1,105 @@
 ﻿{% extends "base.html" %}
 {% block title %}Aprovação de Membros{% endblock %}
 {% block content %}
-  <h1 class="text-2xl font-bold mb-4">Membros e Aprovações</h1>
+  <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+    <div>
+      <h1 class="text-2xl font-bold">Membros e Aprovações</h1>
+      <p class="text-sm text-slate-400 mt-1">
+        Aprove cadastros, ajuste perfis, faça revisão anual e higienize tokens de recuperação.
+      </p>
+    </div>
+
+    <form
+      method="POST"
+      action="{{ url_for('admin_usuarios', tab=tab_id, status=filtro_status or 'todos') }}"
+      class="inline"
+    >
+      <input type="hidden" name="tab" value="{{ tab_id }}">
+      <input type="hidden" name="acao" value="limpar_resets">
+      <button
+        type="submit"
+        class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-medium text-amber-300 transition"
+      >
+        Limpar resets expirados ({{ resets_ativos_total or 0 }} ativos)
+      </button>
+    </form>
+  </div>
+
+  <div class="flex flex-wrap gap-2 text-sm mb-5">
+    {% set status_atual = filtro_status or 'todos' %}
+    {% for st in ["todos", "pendente", "aprovado", "bloqueado"] %}
+      <a
+        href="{{ url_for('admin_usuarios', tab=tab_id, status=st) }}"
+        class="px-3 py-1.5 rounded-lg border transition {{ 'bg-emerald-600/20 border-emerald-500 text-emerald-300 font-medium' if status_atual == st else 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800' }}"
+      >
+        {{ st|capitalize }}
+      </a>
+    {% endfor %}
+  </div>
+
   <div class="space-y-3">
     {% for u in usuarios %}
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap justify-between items-center gap-3">
         <div>
-          <div class="font-semibold">{{ u["nome"] }} <span class="text-slate-400">@{{ u["nickname"] }}</span></div>
-          <div class="text-xs text-slate-400">Perfil: {{ u["perfil"] }} · Status: {{ u["status"] }}</div>
+          <div class="font-semibold">
+            {{ u["nome"] }}
+            <span class="text-slate-400">@{{ u["nickname"] }}</span>
+          </div>
+          <div class="text-xs text-slate-400 mt-0.5">
+            Perfil: <span class="text-slate-200">{{ u["perfil"] }}</span>
+            · Status: <span class="text-slate-200">{{ u["status"] }}</span>
+            {% if u["criado_em"] %}
+              · Desde: {{ u["criado_em"][:10] }}
+            {% endif %}
+          </div>
         </div>
-        <form method="post" class="flex gap-2 items-center">
+
+        <form
+          method="post"
+          action="{{ url_for('admin_usuarios', tab=tab_id, status=filtro_status or 'todos') }}"
+          class="flex flex-wrap gap-2 items-center"
+        >
+          <input type="hidden" name="tab" value="{{ tab_id }}">
           <input type="hidden" name="usuario_id" value="{{ u['id'] }}">
-          <select name="perfil" class="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-sm">
+
+          <select name="perfil" class="bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-sm">
             <option value="membro" {% if u["perfil"] == "membro" %}selected{% endif %}>membro</option>
             <option value="admin" {% if u["perfil"] == "admin" %}selected{% endif %}>admin</option>
           </select>
-          <button name="acao" value="aprovar" class="bg-emerald-600 hover:bg-emerald-500 rounded px-3 py-1 text-sm">Aprovar</button>
-          <button name="acao" value="bloquear" class="bg-rose-700 hover:bg-rose-600 rounded px-3 py-1 text-sm">Bloquear</button>
+
+          <button
+            type="submit"
+            name="acao"
+            value="aprovar"
+            class="bg-emerald-600 hover:bg-emerald-500 rounded px-3 py-1.5 text-sm font-medium transition"
+          >
+            Aprovar
+          </button>
+
+          {% if u["status"] != "pendente" %}
+            <button
+              type="submit"
+              name="acao"
+              value="revisar_pendente"
+              class="bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded px-3 py-1.5 text-sm font-medium text-amber-300 transition"
+            >
+              Revisar
+            </button>
+          {% endif %}
+
+          <button
+            type="submit"
+            name="acao"
+            value="bloquear"
+            class="bg-rose-700 hover:bg-rose-600 rounded px-3 py-1.5 text-sm font-medium transition"
+          >
+            Bloquear
+          </button>
         </form>
+      </div>
+    {% else %}
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 text-center text-sm text-slate-400">
+        Nenhum membro encontrado para o filtro selecionado.
       </div>
     {% endfor %}
   </div>

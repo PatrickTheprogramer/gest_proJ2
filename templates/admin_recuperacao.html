@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}Recuperação de Acesso{% endblock %}
+{% block content %}
+  <div class="flex flex-wrap items-center justify-between gap-4 bg-slate-900 p-6 rounded-xl border border-slate-800 mb-6">
+    <div>
+      <h1 class="text-2xl font-bold text-amber-300">Recuperação de Acesso</h1>
+      <p class="text-slate-400 mt-1 text-sm">
+        Gere links temporários de redefinição (30 min), audite solicitações e revogue tokens ativos.
+      </p>
+    </div>
+
+    <a
+      href="{{ url_for('painel', tab=tab_id) }}"
+      class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm font-medium text-slate-200 transition"
+    >
+      Voltar ao Painel
+    </a>
+  </div>
+
+  <form method="GET" action="{{ url_for('admin_recuperacao') }}" class="mb-6 flex flex-wrap gap-3">
+    <input type="hidden" name="tab" value="{{ tab_id }}">
+    <input
+      type="text"
+      name="q"
+      value="{{ busca or '' }}"
+      placeholder="Buscar por nome ou @nickname..."
+      class="flex-1 min-w-[220px] rounded-lg bg-slate-900 border border-slate-700 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+    >
+    <button
+      type="submit"
+      class="px-4 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-sm font-medium text-white transition"
+    >
+      Buscar
+    </button>
+    {% if busca %}
+      <a
+        href="{{ url_for('admin_recuperacao', tab=tab_id) }}"
+        class="px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm font-medium text-slate-300 transition"
+      >
+        Limpar
+      </a>
+    {% endif %}
+  </form>
+
+  <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden mb-8">
+    <div class="divide-y divide-slate-800">
+      {% for membro in membros %}
+        <div class="p-4 flex flex-wrap items-center justify-between gap-4 text-sm">
+          <div class="space-y-0.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-semibold text-slate-100">{{ membro["nome"] }}</span>
+              <span class="text-slate-400">@{{ membro["nickname"] }}</span>
+              <span class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300">{{ membro["perfil"] }}</span>
+              <span class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300">{{ membro["status"] }}</span>
+              {% if membro["resets_ativos"] and membro["resets_ativos"] > 0 %}
+                <span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                  {{ membro["resets_ativos"] }} token(s) ativo(s)
+                </span>
+              {% endif %}
+            </div>
+          </div>
+
+          <form
+            method="POST"
+            action="{{ url_for('admin_gerar_reset', user_id=membro['id'], tab=tab_id) }}"
+            class="inline"
+          >
+            <input type="hidden" name="tab" value="{{ tab_id }}">
+            <button
+              type="submit"
+              class="px-3 py-1.5 text-xs font-medium rounded-lg bg-amber-600/20 text-amber-300 border border-amber-500/40 hover:bg-amber-600/30 transition"
+            >
+              Gerar Reset de Senha
+            </button>
+          </form>
+        </div>
+      {% else %}
+        <div class="p-6 text-center text-slate-400 text-sm">
+          Nenhum membro encontrado para o filtro informado.
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+    <h2 class="text-lg font-semibold text-slate-100 mb-4">Histórico e Auditoria de Tokens (últimos 30)</h2>
+
+    <div class="divide-y divide-slate-800">
+      {% for r in historico_resets %}
+        {% set esta_ativo = (r["used"] == 0 and r["expires_at"] > agora_iso) %}
+        <div class="py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <div class="space-y-0.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-medium text-slate-100">{{ r["membro_nome"] }}</span>
+              <span class="text-slate-400">@{{ r["membro_nickname"] }}</span>
+
+              {% if esta_ativo %}
+                <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                  Ativo
+                </span>
+              {% elif r["used"] == 0 and r["expires_at"] <= agora_iso %}
+                <span class="text-xs px-2 py-0.5 rounded-full bg-slate-700/60 text-slate-300 border border-slate-600">
+                  Expirado
+                </span>
+              {% else %}
+                <span class="text-xs px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                  Usado / Revogado
+                </span>
+              {% endif %}
+            </div>
+
+            <div class="text-xs text-slate-400">
+              Origem:
+              {% if r["admin_nickname"] %}
+                ADM @{{ r["admin_nickname"] }}
+              {% else %}
+                Auto-solicitação
+              {% endif %}
+              · Criado: {{ r["created_at"][:16] if r["created_at"] else "-" }}
+              · Expira: {{ r["expires_at"][:16].replace("T", " ") if r["expires_at"] else "-" }}
+            </div>
+          </div>
+
+          {% if esta_ativo %}
+            <form
+              method="POST"
+              action="{{ url_for('admin_revogar_reset', reset_id=r['id'], tab=tab_id) }}"
+              onsubmit="return confirm('Revogar este link de recuperação agora?');"
+              class="inline"
+            >
+              <input type="hidden" name="tab" value="{{ tab_id }}">
+              <button
+                type="submit"
+                class="px-3 py-1.5 text-xs font-medium rounded-lg bg-rose-600/20 text-rose-300 border border-rose-500/40 hover:bg-rose-600/30 transition"
+              >
+                Revogar
+              </button>
+            </form>
+          {% endif %}
+        </div>
+      {% else %}
+        <p class="text-slate-400 text-sm">Nenhum token registrado até o momento.</p>
+      {% endfor %}
+    </div>
+  </div>
+{% endblock %}

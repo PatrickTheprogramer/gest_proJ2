@@ -1,14 +1,20 @@
-﻿import os
+﻿import hashlib
+import os
+import secrets
 import uuid
+from datetime import datetime, timedelta, timezone
 from functools import wraps
+
 from flask import Flask, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
-from database import get_connection, init_db
+
+from database import garantir_tabela_password_resets, get_connection, init_db
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-only-change-me")
 
 init_db()
+garantir_tabela_password_resets()
 
 
 def get_tab_id():
@@ -172,6 +178,14 @@ def painel():
             """
         ).fetchall()
 
+        resets_pendentes = 0
+        if g.usuario["perfil"] == "admin":
+            agora_iso = datetime.now(timezone.utc).isoformat()
+            resets_pendentes = conn.execute(
+                "SELECT COUNT(*) FROM password_resets WHERE used = 0 AND expires_at > ?",
+                (agora_iso,),
+            ).fetchone()[0]
+
     minhas_escalas = [e for e in escalas_todas if e["usuario_id"] == g.usuario["id"]]
     eventos_confirmados = {e["evento_id"] for e in minhas_escalas if e["confirmacao"] == "sim"}
     escala_completa_membro = [e for e in escalas_todas if e["evento_id"] in eventos_confirmados]
@@ -189,16 +203,31 @@ def painel():
         minhas_escalas=minhas_escalas,
         escala_completa_membro=escala_completa_membro,
         pendencias_admin=pendencias_admin,
+        resets_pendentes=resets_pendentes,
     )
 
 
 @app.route("/admin/usuarios", methods=["GET", "POST"])
+@login_required
 @admin_required
 def admin_usuarios():
+    filtro_status = request.args.get("status", "todos").strip().lower()
+    if filtro_status not in ("todos", "pendente", "aprovado", "bloqueado"):
+        filtro_status = "todos"
+
     with get_connection() as conn:
         if request.method == "POST":
-            usuario_id = request.form.get("usuario_id", type=int)
             acao = request.form.get("acao")
+            if acao == "limpar_resets":
+                resumo = _limpar_tokens_expirados(conn)
+                flash(
+                    f"Higiene concluída: {resumo['marcados_expirados']} expirado(s) encerrado(s), "
+                    f"{resumo['removidos_antigos']} antigo(s) removido(s).",
+                    "info",
+                )
+                return redirect_tab("admin_usuarios", status=filtro_status)
+
+            usuario_id = request.form.get("usuario_id", type=int)
             perfil = request.form.get("perfil", "membro")
             if perfil not in ("membro", "admin"):
                 perfil = "membro"
@@ -215,13 +244,38 @@ def admin_usuarios():
                     (usuario_id,),
                 )
                 flash("Usuário bloqueado.", "warning")
-            return redirect_tab("admin_usuarios")
+            elif usuario_id and acao == "revisar_pendente":
+                conn.execute(
+                    "UPDATE usuarios SET status = 'pendente' WHERE id = ?",
+                    (usuario_id,),
+                )
+                flash("Usuário marcado como pendente para revisão/renovação.", "info")
+            return redirect_tab("admin_usuarios", status=filtro_status)
 
-        usuarios = conn.execute(
-            "SELECT id, nome, nickname, perfil, status, criado_em FROM usuarios ORDER BY id DESC"
-        ).fetchall()
+        sql = """
+            SELECT id, nome, nickname, perfil, status, criado_em
+            FROM usuarios
+        """
+        params = []
+        if filtro_status != "todos":
+            sql += " WHERE status = ?"
+            params.append(filtro_status)
+        sql += " ORDER BY id DESC"
+        usuarios = conn.execute(sql, params).fetchall()
 
-    return render_template("admin_usuarios.html", usuario=g.usuario, usuarios=usuarios)
+        agora_iso = datetime.now(timezone.utc).isoformat()
+        resets_ativos_total = conn.execute(
+            "SELECT COUNT(*) FROM password_resets WHERE used = 0 AND expires_at > ?",
+            (agora_iso,),
+        ).fetchone()[0]
+
+    return render_template(
+        "admin_usuarios.html",
+        usuario=g.usuario,
+        usuarios=usuarios,
+        filtro_status=filtro_status,
+        resets_ativos_total=resets_ativos_total,
+    )
 
 
 @app.route("/eventos", methods=["GET", "POST"])
@@ -292,6 +346,7 @@ def eventos():
 
 
 @app.route("/escalas", methods=["POST"])
+@login_required
 @admin_required
 def criar_escala():
     evento_id = request.form.get("evento_id", type=int)
@@ -382,6 +437,7 @@ def responder_escala(escala_id):
 
 
 @app.route("/admin/escalas/<int:escala_id>/justificativa", methods=["POST"])
+@login_required
 @admin_required
 def decidir_justificativa(escala_id):
     decisao = request.form.get("decisao")
@@ -400,6 +456,7 @@ def decidir_justificativa(escala_id):
 
 
 @app.route("/admin/escalas/<int:escala_id>/remover", methods=["POST"])
+@login_required
 @admin_required
 def remover_escala(escala_id):
     destino = request.form.get("destino", "eventos")
@@ -413,6 +470,7 @@ def remover_escala(escala_id):
 
 
 @app.route("/admin/escalas/ocultar-ate", methods=["POST"])
+@login_required
 @admin_required
 def ocultar_escalas_ate():
     data_corte = request.form.get("data_corte", "").strip()
@@ -430,6 +488,256 @@ def ocultar_escalas_ate():
     else:
         flash("Filtro de data removido: exibindo todas as datas.", "success")
     return redirect_tab(rota_retorno)
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _gerar_token_reset(conn, user_id: int, admin_id: int | None = None) -> str:
+    conn.execute(
+        "UPDATE password_resets SET used = 1 WHERE user_id = ? AND used = 0",
+        (user_id,),
+    )
+    token_puro = secrets.token_urlsafe(32)
+    token_hash = _hash_token(token_puro)
+    expires_at = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+
+    conn.execute(
+        """
+        INSERT INTO password_resets (user_id, token_hash, expires_at, used, created_by_admin_id)
+        VALUES (?, ?, ?, 0, ?)
+        """,
+        (user_id, token_hash, expires_at, admin_id),
+    )
+    return token_puro
+
+def _limpar_tokens_expirados(conn, dias_retencao: int = 30) -> dict[str, int]:
+    """
+    1) Marca como usados/expirados (used = 1) tokens ainda abertos que já venceram.
+    2) Remove registros antigos já consumidos/expirados além da janela de retenção.
+    """
+    agora_iso = datetime.now(timezone.utc).isoformat()
+    limite_iso = (datetime.now(timezone.utc) - timedelta(days=dias_retencao)).isoformat()
+
+    cur_expirados = conn.execute(
+        """
+        UPDATE password_resets
+        SET used = 1
+        WHERE used = 0 AND expires_at <= ?
+        """,
+        (agora_iso,),
+    )
+    cur_antigos = conn.execute(
+        """
+        DELETE FROM password_resets
+        WHERE used = 1 AND created_at < ?
+        """,
+        (limite_iso,),
+    )
+    return {
+        "marcados_expirados": cur_expirados.rowcount or 0,
+        "removidos_antigos": cur_antigos.rowcount or 0,
+    }
+
+@app.route("/esqueci-senha", methods=["GET", "POST"])
+def esqueci_senha():
+    tab_id = getattr(g, "tab_id", None) or get_tab_id()
+
+    if request.method == "POST":
+        identificador = request.form.get("identificador", "").strip().lower()
+        if not identificador:
+            flash("Informe seu nickname cadastrado.", "warning")
+            return redirect_tab("esqueci_senha")
+
+        with get_connection() as conn:
+            usuario = conn.execute(
+                "SELECT id, nome, nickname FROM usuarios WHERE LOWER(nickname) = ?",
+                (identificador,),
+            ).fetchone()
+
+            if usuario:
+                token = _gerar_token_reset(conn, usuario["id"])
+                link_reset = url_for("redefinir_senha", token=token, tab=tab_id, _external=True)
+                app.logger.info(f"[RESET SENHA] Usuário: {usuario['nickname']} | Link: {link_reset}")
+
+        flash(
+            "Se o nickname estiver cadastrado, geramos um link de recuperação válido por 30 minutos. Caso precise de apoio, peça ao administrador.",
+            "info",
+        )
+        return redirect_tab("login")
+
+    return render_template("esqueci_senha.html", tab_id=tab_id)
+
+
+@app.route("/redefinir-senha/<token>", methods=["GET", "POST"])
+def redefinir_senha(token: str):
+    tab_id = getattr(g, "tab_id", None) or get_tab_id()
+    token_hash = _hash_token(token)
+
+    with get_connection() as conn:
+        registro = conn.execute(
+            """
+            SELECT pr.id, pr.user_id, pr.expires_at, pr.used, u.nickname, u.nome
+            FROM password_resets pr
+            JOIN usuarios u ON u.id = pr.user_id
+            WHERE pr.token_hash = ?
+            """,
+            (token_hash,),
+        ).fetchone()
+
+        agora = datetime.now(timezone.utc)
+        invalido = (
+            not registro
+            or registro["used"] == 1
+            or datetime.fromisoformat(registro["expires_at"]) < agora
+        )
+
+        if invalido:
+            flash("Este link de recuperação é inválido ou já expirou.", "error")
+            return redirect_tab("esqueci_senha")
+
+        if request.method == "POST":
+            nova_senha = request.form.get("nova_senha", "")
+            confirmar_senha = request.form.get("confirmar_senha", "")
+
+            if len(nova_senha) < 6:
+                flash("A nova senha deve ter pelo menos 6 caracteres.", "warning")
+                return redirect(url_for("redefinir_senha", token=token, tab=tab_id))
+
+            if nova_senha != confirmar_senha:
+                flash("As senhas não coincidem.", "warning")
+                return redirect(url_for("redefinir_senha", token=token, tab=tab_id))
+
+            senha_hash = generate_password_hash(nova_senha)
+            conn.execute(
+                "UPDATE usuarios SET senha_hash = ? WHERE id = ?",
+                (senha_hash, registro["user_id"]),
+            )
+            conn.execute(
+                "UPDATE password_resets SET used = 1 WHERE user_id = ?",
+                (registro["user_id"],),
+            )
+
+            flash(f"Senha atualizada! Seu login é: {registro['nickname']}", "success")
+            return redirect_tab("login")
+
+        return render_template(
+            "redefinir_senha.html",
+            tab_id=tab_id,
+            token=token,
+            login_usuario=registro["nickname"],
+        )
+
+
+@app.route("/admin/gerar-reset/<int:user_id>", methods=["POST"])
+@login_required
+@admin_required
+def admin_gerar_reset(user_id: int):
+    tab_id = getattr(g, "tab_id", None) or get_tab_id()
+    sessoes = session.get("sessoes_abas") or {}
+    admin_id = sessoes.get(tab_id) or (g.usuario["id"] if g.usuario else None)
+
+    with get_connection() as conn:
+        usuario = conn.execute(
+            "SELECT id, nome, nickname FROM usuarios WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+        if not usuario:
+            flash("Membro não encontrado.", "error")
+            return redirect_tab("admin_recuperacao")
+
+        token = _gerar_token_reset(conn, usuario["id"], admin_id=admin_id)
+
+    link_reset = url_for("redefinir_senha", token=token, tab=tab_id, _external=True)
+    flash(
+        f"Link temporário (30 min) para {usuario['nome']} ({usuario['nickname']}): {link_reset}",
+        "success",
+    )
+    return redirect_tab("admin_recuperacao")
+
+
+@app.route("/admin/recuperacao", methods=["GET"])
+@login_required
+@admin_required
+def admin_recuperacao():
+    busca = request.args.get("q", "").strip().lower()
+    agora_iso = datetime.now(timezone.utc).isoformat()
+
+    with get_connection() as conn:
+        sql = """
+            SELECT u.id, u.nome, u.nickname, u.perfil, u.status,
+                   (
+                       SELECT COUNT(*) FROM password_resets pr
+                       WHERE pr.user_id = u.id
+                         AND pr.used = 0
+                         AND pr.expires_at > ?
+                   ) AS resets_ativos
+            FROM usuarios u
+            WHERE 1=1
+        """
+        params = [agora_iso]
+        if busca:
+            sql += " AND (LOWER(u.nome) LIKE ? OR LOWER(u.nickname) LIKE ?)"
+            termo = f"%{busca}%"
+            params.extend([termo, termo])
+        sql += " ORDER BY u.nome"
+        membros = conn.execute(sql, params).fetchall()
+
+        historico_resets = conn.execute(
+            """
+            SELECT pr.id, pr.user_id, pr.expires_at, pr.used, pr.created_at,
+                   pr.created_by_admin_id,
+                   u.nome AS membro_nome, u.nickname AS membro_nickname,
+                   adm.nome AS admin_nome, adm.nickname AS admin_nickname
+            FROM password_resets pr
+            JOIN usuarios u ON u.id = pr.user_id
+            LEFT JOIN usuarios adm ON adm.id = pr.created_by_admin_id
+            ORDER BY pr.id DESC
+            LIMIT 30
+            """
+        ).fetchall()
+
+    return render_template(
+        "admin_recuperacao.html",
+        usuario=g.usuario,
+        membros=membros,
+        historico_resets=historico_resets,
+        agora_iso=agora_iso,
+        busca=busca,
+    )
+
+
+@app.route("/admin/revogar-reset/<int:reset_id>", methods=["POST"])
+@login_required
+@admin_required
+def admin_revogar_reset(reset_id: int):
+    with get_connection() as conn:
+        registro = conn.execute(
+            """
+            SELECT pr.id, pr.used, u.nickname
+            FROM password_resets pr
+            JOIN usuarios u ON u.id = pr.user_id
+            WHERE pr.id = ?
+            """,
+            (reset_id,),
+        ).fetchone()
+
+        if not registro:
+            flash("Token de recuperação não encontrado.", "error")
+            return redirect_tab("admin_recuperacao")
+
+        if registro["used"] == 1:
+            flash("Este token já foi utilizado ou revogado.", "warning")
+            return redirect_tab("admin_recuperacao")
+
+        conn.execute(
+            "UPDATE password_resets SET used = 1 WHERE id = ?",
+            (reset_id,),
+        )
+
+    flash(f"Token de @{registro['nickname']} revogado com sucesso.", "success")
+    return redirect_tab("admin_recuperacao")
 
 
 if __name__ == "__main__":

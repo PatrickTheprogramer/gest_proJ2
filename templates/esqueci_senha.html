@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Recuperar Acesso</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex items-center justify-center p-4">
+  <div class="w-full max-w-md bg-slate-800 border border-slate-700 rounded-xl p-6 shadow-lg">
+    <h1 class="text-xl font-bold text-white mb-2">Recuperar Login ou Senha</h1>
+    <p class="text-sm text-slate-400 mb-6">
+      Informe seu nome de usuário. Geraremos um link seguro válido por 30 minutos.
+    </p>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="space-y-2 mb-4">
+          {% for category, message in messages %}
+            <div class="p-3 rounded-lg text-sm bg-slate-700 border border-slate-600 text-slate-100">
+              {{ message }}
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    <form method="POST" action="{{ url_for('esqueci_senha', tab=tab_id) }}" class="space-y-4">
+      <input type="hidden" name="tab" value="{{ tab_id }}">
+      <div>
+        <label for="identificador" class="block text-sm font-medium text-slate-300 mb-1">
+          E-mail ou Login
+        </label>
+        <input
+          type="text"
+          id="identificador"
+          name="identificador"
+          required
+          placeholder="ex: patrick"
+          class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white focus:outline-none focus:border-indigo-500"
+        >
+      </div>
+
+      <button
+        type="submit"
+        class="w-full py-2.5 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-500 font-medium text-white transition"
+      >
+        Gerar link de recuperação
+      </button>
+    </form>
+
+    <div class="mt-6 text-center">
+      <a href="{{ url_for('login', tab=tab_id) }}" class="text-sm text-indigo-400 hover:underline">
+        Voltar para o login
+      </a>
+    </div>
+  </div>
+</body>
+</html>
